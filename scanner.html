@@ -1,0 +1,266 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_self">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>STA DTR - QR Scanner</title>
+
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: Arial, sans-serif;
+      background: #f3f6fb;
+      color: #172033;
+    }
+
+    .container {
+      max-width: 600px;
+      margin: 25px auto;
+      padding: 24px;
+      background: white;
+      border-radius: 14px;
+      box-shadow: 0 4px 18px rgba(0,0,0,.08);
+    }
+
+    h2 {
+      margin-top: 0;
+      text-align: center;
+    }
+
+    p {
+      text-align: center;
+      color: #64748b;
+    }
+
+    #reader {
+      width: 100%;
+      margin: 20px auto;
+    }
+
+    button {
+      width: 100%;
+      padding: 14px;
+      margin-top: 10px;
+      border: 0;
+      border-radius: 8px;
+      background: #174ea6;
+      color: white;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    #status {
+      margin-top: 18px;
+      padding: 14px;
+      border-radius: 8px;
+      background: #eef2ff;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+
+    .success {
+      background: #dcfce7 !important;
+      color: #166534;
+    }
+
+    .error {
+      background: #fee2e2 !important;
+      color: #991b1b;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="container">
+
+  <h2>STA DTR QR Scanner</h2>
+
+  <p>
+    Scan an STA QR code to record attendance
+    through the authorized administrator dashboard.
+  </p>
+
+  <div id="reader"></div>
+
+  <button id="startBtn" onclick="startScanner()">
+    Start Camera
+  </button>
+
+  <button id="stopBtn" onclick="stopScanner()" disabled>
+    Stop Camera
+  </button>
+
+  <div id="status">
+    Waiting for camera...
+  </div>
+
+</div>
+
+<script>
+  let scanner = null;
+  let scanning = false;
+  let scanSent = false;
+
+  const statusBox = document.getElementById("status");
+  const startBtn = document.getElementById("startBtn");
+  const stopBtn = document.getElementById("stopBtn");
+
+  function setStatus(message, type) {
+    statusBox.textContent = message;
+    statusBox.className = type || "";
+  }
+
+  function extractToken(decodedText) {
+    const text = String(decodedText || "").trim();
+
+    try {
+      const url = new URL(text);
+      const token = url.searchParams.get("token");
+
+      if (token) return token;
+    } catch (error) {
+      // QR content may be a plain token.
+    }
+
+    return text;
+  }
+
+  async function startScanner() {
+
+    if (scanning) return;
+
+    if (!window.opener || window.opener.closed) {
+      setStatus(
+        "Please open this scanner using the Scanner button in your DTR dashboard.",
+        "error"
+      );
+      return;
+    }
+
+    try {
+      scanSent = false;
+
+      if (!scanner) {
+        scanner = new Html5Qrcode("reader");
+      }
+
+      setStatus("Starting camera...");
+
+      const cameras = await Html5Qrcode.getCameras();
+
+      if (!cameras || cameras.length === 0) {
+        throw new Error("No camera was detected.");
+      }
+
+      const selectedCamera =
+        cameras.find(camera =>
+          /back|rear|environment/i.test(camera.label)
+        ) || cameras[0];
+
+      await scanner.start(
+        selectedCamera.id,
+        {
+          fps: 10,
+          qrbox: { width: 250, height: 250 }
+        },
+        onScanSuccess,
+        function () {}
+      );
+
+      scanning = true;
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+
+      setStatus("Camera ready. Point it at an STA QR code.");
+
+    } catch (error) {
+      scanning = false;
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+
+      setStatus(
+        "Unable to start camera: " + error.message,
+        "error"
+      );
+    }
+  }
+
+  async function onScanSuccess(decodedText) {
+
+    if (scanSent) return;
+
+    const token = extractToken(decodedText);
+
+    if (!token) {
+      setStatus("Invalid QR code.", "error");
+      return;
+    }
+
+    if (!window.opener || window.opener.closed) {
+      setStatus("The DTR dashboard is no longer open.", "error");
+      return;
+    }
+
+    scanSent = true;
+
+    setStatus("QR detected. Sending to DTR dashboard...");
+
+    try {
+      await scanner.pause(true);
+
+      window.opener.postMessage(
+        {
+          type: "STA_DTR_QR_SCAN",
+          token: token
+        },
+        "*"
+      );
+
+      setStatus(
+        "QR sent to the dashboard. Check the dashboard for the attendance result.",
+        "success"
+      );
+
+    } catch (error) {
+      scanSent = false;
+      setStatus("Unable to send QR: " + error.message, "error");
+    }
+  }
+
+  async function stopScanner() {
+
+    if (!scanner || !scanning) return;
+
+    try {
+      await scanner.stop();
+      scanning = false;
+
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+
+      setStatus("Camera stopped.");
+
+    } catch (error) {
+      setStatus("Unable to stop camera: " + error.message, "error");
+    }
+  }
+
+</script>
+
+</body>
+</html>
