@@ -223,13 +223,17 @@
     try {
       await scanner.pause(true);
 
-      window.opener.postMessage(
-        {
-          type: "STA_DTR_QR_SCAN",
-          token: token
-        },
-        "*"
-      );
+      const parentOrigin =
+  new URLSearchParams(window.location.search)
+    .get("parentOrigin");
+
+window.opener.postMessage(
+  {
+    type: "STA_DTR_QR_SCAN",
+    token: token
+  },
+  parentOrigin || "*"
+);
 
       setStatus(
         "QR sent to the dashboard. Check the dashboard for the attendance result.",
