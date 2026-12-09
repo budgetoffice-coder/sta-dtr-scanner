@@ -7,40 +7,25 @@
   <script src="https://unpkg.com/html5-qrcode"></script>
   <style>
     * { box-sizing: border-box; }
-    body {
-      margin: 0; padding: 20px; font-family: Arial, sans-serif;
-      background: #f3f6fb; color: #172033;
-    }
-    .container {
-      max-width: 600px; margin: 25px auto; padding: 24px;
-      background: white; border-radius: 14px;
-      box-shadow: 0 4px 18px rgba(0,0,0,.08);
-    }
-    h2 { margin-top: 0; text-align: center; }
-    p { text-align: center; color: #64748b; }
-    #reader { width: 100%; margin: 20px auto; }
-    label { display:block; font-weight:bold; margin: 14px 0 7px; }
-    select, button {
-      width: 100%; padding: 14px; border: 0; border-radius: 8px;
-      font-size: 16px;
-    }
-    select { border: 1px solid #cbd5e1; background:white; color:#172033; }
-    button { margin-top: 10px; background: #174ea6; color:white; cursor:pointer; }
-    button.secondary { background:#8da8d0; }
+    body { margin:0; padding:20px; font-family:Arial,sans-serif; background:#f3f6fb; color:#172033; }
+    .container { max-width:600px; margin:25px auto; padding:24px; background:#fff; border-radius:14px; box-shadow:0 4px 18px rgba(0,0,0,.08); }
+    h2 { margin-top:0; text-align:center; }
+    p { text-align:center; color:#64748b; }
+    #reader { width:100%; margin:20px auto; }
+    label { display:block; font-weight:bold; margin:14px 0 7px; }
+    button { width:100%; padding:14px; border-radius:8px; margin-top:10px; border:0; background:#174ea6; color:white; font-size:16px; cursor:pointer; }
+    button.secondary { background:#64748b; }
     button:disabled { opacity:.5; cursor:not-allowed; }
-    #status, #result {
-      margin-top: 18px; padding: 14px; border-radius: 8px;
-      text-align:center; overflow-wrap:anywhere;
-    }
+    #status,#result { margin-top:18px; padding:14px; border-radius:8px; text-align:center; overflow-wrap:anywhere; }
     #status { background:#eef2ff; }
     #result { display:none; }
     .success { background:#dcfce7 !important; color:#166534 !important; }
     .error { background:#fee2e2 !important; color:#991b1b !important; }
     .pending { background:#fff7ed !important; color:#9a3412 !important; }
-    .result-title { font-size:25px; font-weight:800; margin: 4px 0 12px; }
+    .result-title { font-size:25px; font-weight:800; margin:4px 0 12px; }
     .result-name { font-size:21px; font-weight:bold; margin:8px 0; }
     .result-detail { margin:6px 0; color:inherit; }
-    .small { font-size:12px; }
+    .hint { font-size:12px; color:#64748b; line-height:1.4; text-align:left; }
   </style>
 </head>
 <body>
@@ -48,18 +33,16 @@
   <h2>STA DTR QR Scanner</h2>
   <p>Scan an STA QR code to record attendance through the authorized administrator dashboard.</p>
 
-  <label for="cameraSelect">Select Camera</label>
-  <select id="cameraSelect" disabled>
-    <option>Detecting cameras...</option>
-  </select>
-
   <div id="reader"></div>
-
   <button id="startBtn" onclick="startScanner()">Start Camera</button>
   <button id="stopBtn" class="secondary" onclick="stopScanner()" disabled>Stop Camera</button>
 
-  <div id="status">Ready. Select your USB webcam and click Start Camera.</div>
+  <div id="status">Ready. Click Start Camera to use the available webcam automatically.</div>
   <div id="result"></div>
+  <p class="hint">
+    If no camera appears, check that the webcam is connected, enabled in Windows privacy settings,
+    and not being used by another application. Camera access requires HTTPS.
+  </p>
 </div>
 
 <script>
@@ -71,62 +54,20 @@
 
   const statusBox = document.getElementById("status");
   const resultBox = document.getElementById("result");
-  const cameraSelect = document.getElementById("cameraSelect");
   const startBtn = document.getElementById("startBtn");
   const stopBtn = document.getElementById("stopBtn");
-
-  const params = new URLSearchParams(window.location.search);
-  const parentOrigin = params.get("parentOrigin") || "";
+  const parentOrigin = new URLSearchParams(location.search).get("parentOrigin") || "";
 
   function setStatus(message, type) {
     statusBox.textContent = message;
     statusBox.className = type || "";
   }
 
-  function showResult(data) {
-    const success = data.success === true;
-    resultBox.style.display = "block";
-    resultBox.className = success ? "success" : "error";
-
-    const title = success ? "SCAN SUCCESSFUL!" : "SCAN FAILED";
-    const name = data.staName || "";
-    const punch = data.punch || "";
-    const time = data.time || "";
-
-    resultBox.innerHTML =
-      '<div class="result-title">' + title + '</div>' +
-      (name ? '<div class="result-name">' + escapeHtml(name) + '</div>' : '') +
-      (punch ? '<div class="result-detail"><b>Attendance:</b> ' + escapeHtml(punch) + '</div>' : '') +
-      (time ? '<div class="result-detail"><b>Recorded time:</b> ' + escapeHtml(time) + '</div>' : '') +
-      '<div class="result-detail">' + escapeHtml(data.message || (success ? "Attendance recorded." : "Attendance was not recorded.")) + '</div>';
-
-    setStatus(success ? "Attendance was saved successfully." : "The attendance scan was not saved.", success ? "success" : "error");
-    playTone(success);
-    if (navigator.vibrate) navigator.vibrate(success ? [150, 70, 150] : [350]);
-
-    // Re-arm the scanner after the result has been visible for three seconds.
-    setTimeout(async () => {
-      resultBox.style.display = "none";
-      scanSent = false;
-      waitingForResult = false;
-      if (scanner && scanning) {
-        try {
-          await scanner.resume();
-          setStatus("Camera ready. Point it at the next STA QR code.");
-        } catch (e) {
-          await restartCurrentCamera();
-        }
-      } else {
-        setStatus("Ready. Click Start Camera to scan again.");
-      }
-    }, 3000);
-  }
-
   function escapeHtml(value) {
     return String(value == null ? "" : value)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-      .replace(/'/g, "&#039;");
+      .replace(/&/g,"&amp;").replace(/</g,"&lt;")
+      .replace(/>/g,"&gt;").replace(/"/g,"&quot;")
+      .replace(/'/g,"&#039;");
   }
 
   function playTone(success) {
@@ -134,49 +75,44 @@
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
-      const oscillator = ctx.createOscillator();
+      const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      oscillator.connect(gain);
-      gain.connect(ctx.destination);
-      oscillator.frequency.value = success ? 880 : 220;
-      gain.gain.value = 0.12;
-      oscillator.start();
-      oscillator.stop(ctx.currentTime + 0.18);
-      oscillator.onended = () => ctx.close();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.frequency.value = success ? 880 : 220;
+      gain.gain.value = .12;
+      osc.start(); osc.stop(ctx.currentTime + .18);
+      osc.onended = () => ctx.close();
     } catch (e) {}
   }
 
-  async function loadCameras() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error("This browser does not support camera access. Open the scanner using HTTPS in Chrome.");
-    }
+  function showResult(data) {
+    const success = data.success === true;
+    resultBox.style.display = "block";
+    resultBox.className = success ? "success" : "error";
+    resultBox.innerHTML =
+      '<div class="result-title">' + (success ? "SCAN SUCCESSFUL!" : "SCAN FAILED") + '</div>' +
+      (data.staName ? '<div class="result-name">' + escapeHtml(data.staName) + '</div>' : '') +
+      (data.punch ? '<div class="result-detail"><b>Attendance:</b> ' + escapeHtml(data.punch) + '</div>' : '') +
+      (data.time ? '<div class="result-detail"><b>Recorded time:</b> ' + escapeHtml(data.time) + '</div>' : '') +
+      '<div class="result-detail">' + escapeHtml(data.message || (success ? "Attendance recorded." : "Attendance was not recorded.")) + '</div>';
 
-    // Requesting a short-lived stream makes Chrome reveal camera labels.
-    let permissionStream;
-    try {
-      permissionStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-    } finally {
-      if (permissionStream) permissionStream.getTracks().forEach(track => track.stop());
-    }
+    setStatus(success ? "Attendance saved successfully." : "Attendance was not saved.", success ? "success" : "error");
+    playTone(success);
+    if (navigator.vibrate) navigator.vibrate(success ? [150,70,150] : [350]);
 
-    cameraList = await Html5Qrcode.getCameras();
-    if (!cameraList || !cameraList.length) {
-      throw new Error("No camera was found. Check the USB connection and Windows camera settings.");
-    }
-
-    cameraSelect.innerHTML = "";
-    cameraList.forEach((camera, index) => {
-      const option = document.createElement("option");
-      option.value = camera.id;
-      option.textContent = camera.label || ("Camera " + (index + 1));
-      cameraSelect.appendChild(option);
-    });
-
-    // Prefer a named USB/webcam device. Do not assume a desktop webcam is a rear camera.
-    const preferred = cameraList.find(c => /usb|webcam|uvc|hd camera/i.test(c.label || ""));
-    cameraSelect.value = (preferred || cameraList[0]).id;
-    cameraSelect.disabled = false;
-    return cameraList;
+    setTimeout(async () => {
+      resultBox.style.display = "none";
+      scanSent = false;
+      waitingForResult = false;
+      if (scanner && scanning) {
+        try {
+          await scanner.resume();
+          setStatus("Camera ready. Point it at the next STA QR code.", "success");
+        } catch (e) {
+          setStatus("The camera is still open but could not resume. Stop and start it again.", "error");
+        }
+      }
+    }, 3000);
   }
 
   async function startScanner() {
@@ -186,45 +122,58 @@
       setStatus("Please open this scanner using the Scanner button in your DTR dashboard.", "error");
       return;
     }
-
     if (!parentOrigin) {
-      setStatus("The dashboard origin is missing. Close this window and reopen the scanner from the DTR dashboard.", "error");
+      setStatus("Dashboard origin is missing. Close this window and reopen the scanner from the DTR dashboard.", "error");
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus("Camera access is unavailable. Open this scanner in Chrome using HTTPS and check Windows camera permissions.", "error");
       return;
     }
 
     startBtn.disabled = true;
     resultBox.style.display = "none";
-    setStatus("Checking available cameras...");
+    setStatus("Starting the available camera...");
 
     try {
-      if (!cameraList.length) await loadCameras();
       if (!scanner) scanner = new Html5Qrcode("reader");
 
-      const cameraId = cameraSelect.value;
-      if (!cameraId) throw new Error("Please select a camera.");
+      // Ask the browser to choose its default available camera automatically.
+      // "user" is the preferred mode for a built-in or USB desktop webcam.
+      try {
+        await scanner.start(
+          { facingMode: "user" },
+          { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0 },
+          onScanSuccess,
+          function () {}
+        );
+      } catch (firstError) {
+        // Some browsers/webcams do not honor facingMode; let the browser choose
+        // any available video input as a fallback.
+        try {
+          if (scanner && scanner.isScanning) await scanner.stop();
+        } catch (stopError) {}
 
-      setStatus("Starting " + (cameraSelect.selectedOptions[0]?.textContent || "camera") + "...");
-      await scanner.start(
-        cameraId,
-        { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0 },
-        onScanSuccess,
-        function () {}
-      );
+        await scanner.start(
+          { facingMode: { ideal: "environment" } },
+          { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0 },
+          onScanSuccess,
+          function () {}
+        );
+      }
 
       scanning = true;
       startBtn.disabled = true;
       stopBtn.disabled = false;
-      cameraSelect.disabled = true;
       setStatus("Camera ready. Point it at an STA QR code.", "success");
     } catch (error) {
       scanning = false;
       startBtn.disabled = false;
       stopBtn.disabled = true;
-      cameraSelect.disabled = false;
       const message = error && error.message ? error.message : String(error);
       setStatus(
         "Unable to start camera: " + message +
-        " If this is the USB webcam, close other apps using it, select another camera if listed, then try again.",
+        ". Check that the webcam is connected, enabled in Windows camera privacy settings, and not being used by another application.",
         "error"
       );
     }
@@ -232,10 +181,8 @@
 
   async function onScanSuccess(decodedText) {
     if (scanSent || waitingForResult) return;
-
     const token = String(decodedText || "").trim();
     if (!token) return;
-
     if (!window.opener || window.opener.closed) {
       setStatus("The DTR dashboard is no longer open.", "error");
       return;
@@ -244,10 +191,9 @@
     scanSent = true;
     waitingForResult = true;
     setStatus("QR detected. Recording attendance in the dashboard...", "pending");
-
     try {
       await scanner.pause(true);
-      window.opener.postMessage({ type: "STA_DTR_QR_SCAN", token: token }, parentOrigin);
+      window.opener.postMessage({type:"STA_DTR_QR_SCAN", token:token}, parentOrigin);
     } catch (error) {
       scanSent = false;
       waitingForResult = false;
@@ -265,45 +211,20 @@
       waitingForResult = false;
       startBtn.disabled = false;
       stopBtn.disabled = true;
-      cameraSelect.disabled = false;
       setStatus("Camera stopped.");
     } catch (error) {
       setStatus("Unable to stop camera: " + (error.message || String(error)), "error");
     }
   }
 
-  async function restartCurrentCamera() {
-    try {
-      if (scanner && scanning) {
-        await scanner.stop();
-        scanning = false;
-      }
-      await startScanner();
-    } catch (e) {
-      setStatus("Camera could not restart. Click Start Camera to try again.", "error");
-      startBtn.disabled = false;
-    }
-  }
-
-  // Only accept the attendance result from the dashboard window and expected origin.
-  window.addEventListener("message", function(event) {
+  window.addEventListener("message", event => {
     if (!window.opener || event.source !== window.opener) return;
     if (event.origin !== parentOrigin) return;
     if (!event.data || event.data.type !== "STA_DTR_QR_RESULT") return;
     showResult(event.data);
   });
 
-  // Populate camera names after page load. Actual stream starts only after button click.
-  (async function initializeCameraList() {
-    try {
-      await loadCameras();
-      setStatus("Camera detected. Select your USB webcam and click Start Camera.");
-    } catch (error) {
-      cameraSelect.innerHTML = '<option value="">Camera detection will retry when you click Start Camera</option>';
-      cameraSelect.disabled = true;
-      setStatus("Camera not ready yet: " + (error.message || String(error)) + ". You can still click Start Camera to retry.", "error");
-    }
-  })();
+  // Camera starts only after the administrator clicks Start Camera.
 </script>
 </body>
 </html>
